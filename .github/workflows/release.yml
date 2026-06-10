@@ -1,0 +1,72 @@
+name: Publish release
+
+# Builds Topic Radar from the PRIVATE source repo (erikgraf/topic-radar-tauri,
+# checked out over a read-only deploy key) and publishes the signed binaries +
+# updater manifest (latest.json) HERE, on the public release channel. Because
+# the workflow runs in this public repo, latest.json's asset URLs point at this
+# repo — so the app's updater endpoint is reachable without exposing source.
+#
+# Trigger: Actions → Publish release → Run workflow, with the source tag (e.g.
+# v0.10.2). Or: gh workflow run release.yml -f ref=v0.10.2
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or branch in the private source repo to build
+        required: true
+        default: v0.10.2
+
+jobs:
+  publish:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest # Apple Silicon, Metal backend
+          - platform: ubuntu-22.04 # CPU backend
+          - platform: windows-latest # CPU backend
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout private source @ ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: erikgraf/topic-radar-tauri
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+
+      - name: Linux system dependencies (webkit + bundling)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf cmake build-essential
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build + publish signed release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          # Publish straight away (not a draft) so releases/latest/download/
+          # resolves for the in-app updater.
+          tagName: ${{ inputs.ref }}
+          releaseName: Topic Radar ${{ inputs.ref }}
+          releaseDraft: false
+          prerelease: false
