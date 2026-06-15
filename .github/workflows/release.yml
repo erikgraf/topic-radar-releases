@@ -27,7 +27,11 @@ jobs:
         include:
           - platform: macos-latest # Apple Silicon, Metal backend
           - platform: ubuntu-22.04 # CPU backend
-          - platform: windows-latest # CPU backend
+          # Pin windows-2022 (VS 2022 / VS17). windows-latest rolled to an image
+          # with Visual Studio 18, but the cmake crate (0.1.58, via
+          # llama-cpp-sys-2) only emits the "Visual Studio 17 2022" generator and
+          # fails: "could not find specified instance of Visual Studio".
+          - platform: windows-2022 # CPU backend
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout private source @ ${{ inputs.ref }}
